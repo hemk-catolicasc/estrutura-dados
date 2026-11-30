@@ -3,27 +3,30 @@
  *
  * Decisoes:
  * a) Dimensoes: LINHAS 25 e COLUNAS 71. O labirinto fica no proprio programa,
- *    em lab[LINHAS][COLUNAS + 1].
+ *    em lab[LINHAS][COLUNAS + 1]. Para trocar de labirinto, so muda esse vetor.
  * b) Validacao: cada linha tem COLUNAS casas mais o '\0'. Linha curta termina antes
  *    (strlen menor que COLUNAS); linha longa ocupa a posicao do '\0'
  *    (lab[i][COLUNAS] diferente de '\0'). Tambem confere se so aparecem ' ', '~', '#',
  *    'E' e 'S' e se existe exatamente um E e um S. Se for invalido, informa e nao
- *    executa as buscas.
+ *    executa as buscas. O arquivo e entregue como .c: compilado como C++ (.cpp),
+ *    uma linha longa vira erro de compilacao e a validacao nem chega a rodar.
  * c) Modelo: cada casa livre (inclusive lama, E e S) e um vertice, de numero
  *    linha * COLUNAS + coluna. Duas casas livres vizinhas (cima, direita, baixo,
  *    esquerda) tem passagem. Na etapa 2 cada passagem vira dois arcos: o arco de u
  *    para v custa a entrada em v (lama 3, as outras 1). O custo do caminho nao conta
  *    a casa de entrada.
  * d) Representacao: grafo implicito. Os vizinhos nao ficam guardados, sao calculados
- *    na hora pelos deslocamentos dl e dc e pelos dois testes (limites e parede).
- *    A operacao que as buscas mais fazem e listar os vizinhos de uma casa, e aqui isso
- *    nao exige estrutura nenhuma. Uma matriz de adjacencia teria 1775 x 1775 posicoes,
- *    quase todas vazias, porque cada casa tem no maximo 4 vizinhos.
+ *    na hora pelos deslocamentos deslocLinha e deslocColuna e pelos dois testes
+ *    (limites e parede). A operacao que as buscas mais fazem e listar os vizinhos de
+ *    uma casa, e aqui isso nao exige estrutura nenhuma. Uma matriz de adjacencia
+ *    teria 1775 x 1775 posicoes, quase todas vazias, porque cada casa tem no maximo
+ *    4 vizinhos.
  * e) Ordem dos vizinhos: cima, direita, baixo, esquerda. Empate no Dijkstra: fica a
  *    casa de menor numero.
  * f) Saida: casas como (linha, coluna), comecando em 0 e contando a borda, de E ate S.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #define LINHAS 25
 #define COLUNAS 71
@@ -61,65 +64,67 @@ char lab[LINHAS][COLUNAS + 1] = {
     "#      ~#           #    ~  #   ~    ~   ~   ~~           #   #  ~   S#",
     "#######################################################################"
 };
-int dl[4] = {-1, 0, 1, 0};   /* cima, direita, baixo, esquerda */
-int dc[4] = {0, 1, 0, -1};
-/* prototipos */
+// cima, direita, baixo, esquerda
+int deslocLinha[4] = {-1, 0, 1, 0};
+int deslocColuna[4] = {0, 1, 0, -1};
+// prototipos
 int validar(int *origem, int *destino);
-int custo(int numero);
+int custoEntrada(int casa);
 void criarFila(TFILA *f);
 int filaVazia(TFILA *f);
 void enfileirar(TFILA *f, int valor);
 int desenfileirar(TFILA *f);
-void caminhoMinimo(int origem, int pai[], int distancia[]);
-int menorDistancia(int dist[], int visitado[]);
-void dijkstra(int origem, int dist[], int pai[]);
-void exibirCaminho(int pai[], int vertice);
+void buscaLargura(int origem, int pai[], int passos[]);
+int menorCusto(int custo[], int definitivo[]);
+void dijkstra(int origem, int pai[], int custo[]);
+void exibirCaminho(int pai[], int casa);
 int contarPassos(int pai[], int destino);
 int custoCaminho(int pai[], int destino);
-int mesmoCaminho(int pai1[], int pai2[], int destino);
+int mesmoCaminho(int paiA[], int paiB[], int destino);
 int main(void){
-    /* variaveis */
-    int paiLargura[N], distancia[N];
-    int paiDijkstra[N], dist[N];
+    // variaveis
+    int paiLargura[N], passosLargura[N];
+    int paiDijkstra[N], custoDijkstra[N];
     int origem, destino, custoLargura;
 
-    /* entrada */
+    // entrada
     if(!validar(&origem, &destino)){
         printf("Labirinto invalido. Buscas nao executadas.\n");
         return 1;
     }
 
-    /* processamento */
-    caminhoMinimo(origem, paiLargura, distancia);
-    dijkstra(origem, dist, paiDijkstra);
+    // processamento
+    buscaLargura(origem, paiLargura, passosLargura);
+    dijkstra(origem, paiDijkstra, custoDijkstra);
 
-    /* saida */
+    // saida
     printf("Etapa 1 - busca em largura (menos passos):\n");
-    if(distancia[destino] == -1){
+    if(passosLargura[destino] == -1){
         printf("Sem caminho: a saida nao e alcancavel.\n");
     }else{
         exibirCaminho(paiLargura, destino);
-        printf("\nPassos: %i\n", distancia[destino]);
+        printf("\nPassos: %i\n", passosLargura[destino]);
         printf("Custo: %i\n", custoCaminho(paiLargura, destino));
     }
 
     printf("\nEtapa 2 - Dijkstra (menor custo):\n");
-    if(dist[destino] == INF){
+    if(custoDijkstra[destino] == INF){
         printf("Sem caminho: a saida nao e alcancavel.\n");
     }else{
         exibirCaminho(paiDijkstra, destino);
         printf("\nPassos: %i\n", contarPassos(paiDijkstra, destino));
-        printf("Custo: %i\n", dist[destino]);
+        printf("Custo: %i\n", custoDijkstra[destino]);
     }
 
-    if(distancia[destino] != -1 && dist[destino] != INF){
+    // comparacao: so faz sentido se as duas buscas chegaram a saida
+    if(passosLargura[destino] != -1 && custoDijkstra[destino] != INF){
         custoLargura = custoCaminho(paiLargura, destino);
         printf("\nComparacao:\n");
-        printf("Largura:  %i passos, custo %i\n", distancia[destino], custoLargura);
-        printf("Dijkstra: %i passos, custo %i\n", contarPassos(paiDijkstra, destino), dist[destino]);
+        printf("Largura:  %i passos, custo %i\n", passosLargura[destino], custoLargura);
+        printf("Dijkstra: %i passos, custo %i\n", contarPassos(paiDijkstra, destino), custoDijkstra[destino]);
         if(mesmoCaminho(paiLargura, paiDijkstra, destino)){
             printf("Os dois caminhos sao a mesma sequencia de casas.\n");
-        }else if(custoLargura == dist[destino]){
+        }else if(custoLargura == custoDijkstra[destino]){
             printf("Caminhos diferentes, com o mesmo custo.\n");
         }else{
             printf("Caminhos diferentes: o do Dijkstra tem custo menor.\n");
@@ -127,13 +132,14 @@ int main(void){
     }
     return 0;
 }
+// confere tamanho das linhas, caracteres e quantidade de E e S; devolve 1 se valido
 int validar(int *origem, int *destino){
     int i, j, totalE, totalS;
     char ch;
     totalE = 0;
     totalS = 0;
     for(i = 0; i < LINHAS; i++){
-        /* sem o '\0' na ultima posicao, a linha passou do tamanho */
+        // sem o '\0' na ultima posicao, a linha passou do tamanho
         if(lab[i][COLUNAS] != '\0' || strlen(lab[i]) != COLUNAS){
             printf("Erro: a linha %i nao tem %i casas.\n", i, COLUNAS);
             return 0;
@@ -158,8 +164,9 @@ int validar(int *origem, int *destino){
     }
     return 1;
 }
-int custo(int numero){
-    if(lab[numero / COLUNAS][numero % COLUNAS] == '~'){
+// custo de entrar na casa: lama 3, as outras 1
+int custoEntrada(int casa){
+    if(lab[casa / COLUNAS][casa % COLUNAS] == '~'){
         return 3;
     }
     return 1;
@@ -181,28 +188,29 @@ int desenfileirar(TFILA *f){
     f->inicio++;
     return valor;
 }
-void caminhoMinimo(int origem, int pai[], int distancia[]){
+// etapa 1: menor numero de passos da origem ate cada casa
+void buscaLargura(int origem, int pai[], int passos[]){
     TFILA f;
-    int i, d, l, c, atual, vizinho;
-    /* distancia -1 marca a casa ainda nao descoberta */
+    int i, dir, linha, coluna, atual, vizinho;
+    // passos -1 marca a casa ainda nao descoberta
     for(i = 0; i < N; i++){
         pai[i] = -1;
-        distancia[i] = -1;
+        passos[i] = -1;
     }
     criarFila(&f);
-    distancia[origem] = 0;
+    passos[origem] = 0;
     enfileirar(&f, origem);
     while(!filaVazia(&f)){
         atual = desenfileirar(&f);
-        for(d = 0; d < 4; d++){
-            l = atual / COLUNAS + dl[d];
-            c = atual % COLUNAS + dc[d];
-            /* primeiro os limites, depois a parede */
-            if(l >= 0 && l < LINHAS && c >= 0 && c < COLUNAS){
-                if(lab[l][c] != '#'){
-                    vizinho = l * COLUNAS + c;
-                    if(distancia[vizinho] == -1){
-                        distancia[vizinho] = distancia[atual] + 1;
+        for(dir = 0; dir < 4; dir++){
+            linha = atual / COLUNAS + deslocLinha[dir];
+            coluna = atual % COLUNAS + deslocColuna[dir];
+            // primeiro os limites, depois a parede
+            if(linha >= 0 && linha < LINHAS && coluna >= 0 && coluna < COLUNAS){
+                if(lab[linha][coluna] != '#'){
+                    vizinho = linha * COLUNAS + coluna;
+                    if(passos[vizinho] == -1){
+                        passos[vizinho] = passos[atual] + 1;
                         pai[vizinho] = atual;
                         enfileirar(&f, vizinho);
                     }
@@ -211,45 +219,47 @@ void caminhoMinimo(int origem, int pai[], int distancia[]){
         }
     }
 }
-int menorDistancia(int dist[], int visitado[]){
+// casa ainda nao definitiva de menor custo; -1 se nao sobrou nenhuma alcancavel
+int menorCusto(int custo[], int definitivo[]){
     int i, menor, indiceMenor;
     menor = INF;
     indiceMenor = -1;
     for(i = 0; i < N; i++){
-        if(visitado[i] == 0 && dist[i] < menor){
-            menor = dist[i];
+        if(definitivo[i] == 0 && custo[i] < menor){
+            menor = custo[i];
             indiceMenor = i;
         }
     }
     return indiceMenor;
 }
-void dijkstra(int origem, int dist[], int pai[]){
-    int visitado[N];
-    int i, d, l, c, u, vizinho;
+// etapa 2: menor custo da origem ate cada casa
+void dijkstra(int origem, int pai[], int custo[]){
+    int definitivo[N];
+    int i, dir, linha, coluna, atual, vizinho;
     for(i = 0; i < N; i++){
-        dist[i] = INF;
-        visitado[i] = 0;
+        custo[i] = INF;
+        definitivo[i] = 0;
         pai[i] = -1;
     }
-    dist[origem] = 0;
+    custo[origem] = 0;
     for(i = 0; i < N; i++){
-        u = menorDistancia(dist, visitado);
-        /* nenhuma casa restante e alcancavel a partir da entrada */
-        if(u == -1){
+        atual = menorCusto(custo, definitivo);
+        // nenhuma casa restante e alcancavel a partir da entrada
+        if(atual == -1){
             break;
         }
-        visitado[u] = 1;
-        /* relaxamento das passagens que saem de u */
-        for(d = 0; d < 4; d++){
-            l = u / COLUNAS + dl[d];
-            c = u % COLUNAS + dc[d];
-            if(l >= 0 && l < LINHAS && c >= 0 && c < COLUNAS){
-                if(lab[l][c] != '#'){
-                    vizinho = l * COLUNAS + c;
-                    if(visitado[vizinho] == 0){
-                        if(dist[u] + custo(vizinho) < dist[vizinho]){
-                            dist[vizinho] = dist[u] + custo(vizinho);
-                            pai[vizinho] = u;
+        definitivo[atual] = 1;
+        // relaxamento dos arcos que saem de atual
+        for(dir = 0; dir < 4; dir++){
+            linha = atual / COLUNAS + deslocLinha[dir];
+            coluna = atual % COLUNAS + deslocColuna[dir];
+            if(linha >= 0 && linha < LINHAS && coluna >= 0 && coluna < COLUNAS){
+                if(lab[linha][coluna] != '#'){
+                    vizinho = linha * COLUNAS + coluna;
+                    if(definitivo[vizinho] == 0){
+                        if(custo[atual] + custoEntrada(vizinho) < custo[vizinho]){
+                            custo[vizinho] = custo[atual] + custoEntrada(vizinho);
+                            pai[vizinho] = atual;
                         }
                     }
                 }
@@ -257,35 +267,35 @@ void dijkstra(int origem, int dist[], int pai[]){
         }
     }
 }
-void exibirCaminho(int pai[], int vertice){
-    /* os pais levam da saida a entrada; a recursao inverte a ordem */
-    if(pai[vertice] != -1){
-        exibirCaminho(pai, pai[vertice]);
+void exibirCaminho(int pai[], int casa){
+    // os pais levam da saida a entrada; a recursao inverte a ordem
+    if(pai[casa] != -1){
+        exibirCaminho(pai, pai[casa]);
     }
-    printf("(%i, %i) ", vertice / COLUNAS, vertice % COLUNAS);
+    printf("(%i, %i) ", casa / COLUNAS, casa % COLUNAS);
 }
 int contarPassos(int pai[], int destino){
-    int v, passos;
+    int casa, passos;
     passos = 0;
-    for(v = destino; pai[v] != -1; v = pai[v]){
+    for(casa = destino; pai[casa] != -1; casa = pai[casa]){
         passos++;
     }
     return passos;
 }
 int custoCaminho(int pai[], int destino){
-    int v, total;
+    int casa, total;
     total = 0;
-    /* para antes da entrada, que nao entra no custo */
-    for(v = destino; pai[v] != -1; v = pai[v]){
-        total = total + custo(v);
+    // para antes da entrada, que nao entra no custo
+    for(casa = destino; pai[casa] != -1; casa = pai[casa]){
+        total = total + custoEntrada(casa);
     }
     return total;
 }
-int mesmoCaminho(int pai1[], int pai2[], int destino){
-    int v;
-    /* segue o caminho do primeiro e confere se cada casa tem o mesmo pai no segundo */
-    for(v = destino; v != -1; v = pai1[v]){
-        if(pai1[v] != pai2[v]){
+int mesmoCaminho(int paiA[], int paiB[], int destino){
+    int casa;
+    // segue o caminho de A e confere se cada casa tem o mesmo pai em B
+    for(casa = destino; casa != -1; casa = paiA[casa]){
+        if(paiA[casa] != paiB[casa]){
             return 0;
         }
     }
