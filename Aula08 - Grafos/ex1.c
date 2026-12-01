@@ -24,6 +24,11 @@
  * e) Ordem dos vizinhos: cima, direita, baixo, esquerda. Empate no Dijkstra: fica a
  *    casa de menor numero.
  * f) Saida: casas como (linha, coluna), comecando em 0 e contando a borda, de E ate S.
+ * g) Algoritmos: na etapa 1 todo passo vale o mesmo, e a busca em largura, por usar
+ *    fila, alcanca as casas em ordem de distancia (0, 1, 2...); a primeira vez que
+ *    uma casa e alcancada ja e pelo menor numero de passos. Na etapa 2 a lama faz
+ *    o caminho mais curto nao ser necessariamente o mais barato, e a largura ignora
+ *    custo. O Dijkstra garante o menor custo porque nenhum custo e negativo.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +37,8 @@
 #define COLUNAS 71
 #define N (LINHAS * COLUNAS)
 #define INF 99999
+// fila em vetor simples, sem voltar ao inicio: cada casa entra no maximo uma vez,
+// entao N posicoes bastam
 typedef struct fila{
     int dados[N];
     int inicio;
@@ -64,6 +71,7 @@ char lab[LINHAS][COLUNAS + 1] = {
     "#      ~#           #    ~  #   ~    ~   ~   ~~           #   #  ~   S#",
     "#######################################################################"
 };
+// somar deslocLinha[dir] e deslocColuna[dir] leva ao vizinho na direcao dir:
 // cima, direita, baixo, esquerda
 int deslocLinha[4] = {-1, 0, 1, 0};
 int deslocColuna[4] = {0, 1, 0, -1};
@@ -132,14 +140,17 @@ int main(void){
     }
     return 0;
 }
-// confere tamanho das linhas, caracteres e quantidade de E e S; devolve 1 se valido
+// confere tamanho das linhas, caracteres e quantidade de E e S; devolve 1 se valido.
+// Para no primeiro erro: um labirinto invalido nao e buscado, e um erro so ja basta
+// para corrigir.
 int validar(int *origem, int *destino){
     int i, j, totalE, totalS;
     char ch;
     totalE = 0;
     totalS = 0;
     for(i = 0; i < LINHAS; i++){
-        // sem o '\0' na ultima posicao, a linha passou do tamanho
+        // a posicao do '\0' e testada antes do strlen: numa linha longa nao ha '\0'
+        // e o strlen leria alem dela. O || nem chama o strlen nesse caso.
         if(lab[i][COLUNAS] != '\0' || strlen(lab[i]) != COLUNAS){
             printf("Erro: a linha %i nao tem %i casas.\n", i, COLUNAS);
             return 0;
@@ -164,7 +175,8 @@ int validar(int *origem, int *destino){
     }
     return 1;
 }
-// custo de entrar na casa: lama 3, as outras 1
+// peso do arco que chega na casa: lama 3, as outras 1. Depende so do destino do
+// arco, por isso entrar na lama custa 3 e sair dela custa 1.
 int custoEntrada(int casa){
     if(lab[casa / COLUNAS][casa % COLUNAS] == '~'){
         return 3;
@@ -188,7 +200,11 @@ int desenfileirar(TFILA *f){
     f->inicio++;
     return valor;
 }
-// etapa 1: menor numero de passos da origem ate cada casa
+// etapa 1: menor numero de passos da origem ate cada casa.
+// A fila faz sair primeiro quem entrou primeiro, entao todas as casas a k passos
+// saem antes de qualquer casa a k + 1. A casa e marcada (passos != -1) no momento
+// em que e descoberta, e nao quando sai da fila: assim ela entra na fila uma vez so
+// e fica com o primeiro pai, que e o de menos passos.
 void buscaLargura(int origem, int pai[], int passos[]){
     TFILA f;
     int i, dir, linha, coluna, atual, vizinho;
@@ -205,7 +221,7 @@ void buscaLargura(int origem, int pai[], int passos[]){
         for(dir = 0; dir < 4; dir++){
             linha = atual / COLUNAS + deslocLinha[dir];
             coluna = atual % COLUNAS + deslocColuna[dir];
-            // primeiro os limites, depois a parede
+            // primeiro os limites, depois a parede: nunca le fora da matriz
             if(linha >= 0 && linha < LINHAS && coluna >= 0 && coluna < COLUNAS){
                 if(lab[linha][coluna] != '#'){
                     vizinho = linha * COLUNAS + coluna;
@@ -219,7 +235,10 @@ void buscaLargura(int origem, int pai[], int passos[]){
         }
     }
 }
-// casa ainda nao definitiva de menor custo; -1 se nao sobrou nenhuma alcancavel
+// casa ainda nao definitiva de menor custo; -1 se nao sobrou nenhuma alcancavel.
+// Varre todas as casas a cada chamada, o que basta para 1775 casas. O < estrito
+// mantem a primeira encontrada no empate, que e a de menor numero. Casa com custo
+// INF nunca e escolhida, porque o teste exige custo menor que INF.
 int menorCusto(int custo[], int definitivo[]){
     int i, menor, indiceMenor;
     menor = INF;
@@ -232,7 +251,11 @@ int menorCusto(int custo[], int definitivo[]){
     }
     return indiceMenor;
 }
-// etapa 2: menor custo da origem ate cada casa
+// etapa 2: menor custo da origem ate cada casa.
+// A cada rodada a casa mais barata ainda aberta vira definitiva: como nenhum custo
+// e negativo, nenhum caminho que passe por outra casa aberta pode chegar nela mais
+// barato. Depois, relaxa os arcos que saem dela: se ir por ela deixa a vizinha mais
+// barata, atualiza custo e pai.
 void dijkstra(int origem, int pai[], int custo[]){
     int definitivo[N];
     int i, dir, linha, coluna, atual, vizinho;
@@ -267,13 +290,16 @@ void dijkstra(int origem, int pai[], int custo[]){
         }
     }
 }
+// os pais levam da saida a entrada. A recursao desce ate a entrada (pai -1) e so
+// imprime na volta, entao as casas saem na ordem de E ate S sem vetor auxiliar.
 void exibirCaminho(int pai[], int casa){
-    // os pais levam da saida a entrada; a recursao inverte a ordem
     if(pai[casa] != -1){
         exibirCaminho(pai, pai[casa]);
     }
     printf("(%i, %i) ", casa / COLUNAS, casa % COLUNAS);
 }
+// cada casa com pai e um passo; a entrada nao tem pai, por isso o laco para nela e
+// o resultado e o numero de casas menos 1
 int contarPassos(int pai[], int destino){
     int casa, passos;
     passos = 0;
@@ -282,18 +308,21 @@ int contarPassos(int pai[], int destino){
     }
     return passos;
 }
+// mesma volta do contarPassos, somando a entrada em cada casa; o laco para antes
+// da entrada, que nao entra no custo
 int custoCaminho(int pai[], int destino){
     int casa, total;
     total = 0;
-    // para antes da entrada, que nao entra no custo
     for(casa = destino; pai[casa] != -1; casa = pai[casa]){
         total = total + custoEntrada(casa);
     }
     return total;
 }
+// segue o caminho de A da saida ate a entrada e confere se cada casa tem o mesmo
+// pai em B. Se todas tem, B passa pelas mesmas casas na mesma ordem; se B desviasse
+// em algum ponto, a casa onde ele volta ao caminho de A teria outro pai.
 int mesmoCaminho(int paiA[], int paiB[], int destino){
     int casa;
-    // segue o caminho de A e confere se cada casa tem o mesmo pai em B
     for(casa = destino; casa != -1; casa = paiA[casa]){
         if(paiA[casa] != paiB[casa]){
             return 0;
